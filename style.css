@@ -669,3 +669,10 @@ body.mood-annoyed .status-dot {
 @keyframes novaSendSpin {
   to { transform: rotate(360deg); }
 }
+
+
+/* OPTIONAL NOVA ACCOUNT */
+.account-form { display: grid; gap: 12px; margin-top: 16px; }
+.account-form input { width: 100%; padding: 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; background: #080d17; color: #fff; }
+.account-form button { padding: 12px; border: 0; border-radius: 10px; background: #00a9e8; color: #fff; }
+.account-note { color: #9ba5b5; font-size: 13px; line-height: 1.5; margin-top: 10px; }
