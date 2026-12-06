@@ -10,6 +10,7 @@ const micBtn = document.getElementById("micBtn");
 const projectsNav = document.getElementById("projectsNav");
 const historyNav = document.getElementById("historyNav");
 const settingsNav = document.getElementById("settingsNav");
+const accountNav = document.getElementById("accountNav");
 const chatNav = document.getElementById("chatNav");
 const menuBtn = document.querySelector(".menu-btn");
 const sidebar = document.querySelector(".sidebar");
@@ -89,6 +90,7 @@ function speak(text) {
 function saveHistory() {
   localStorage.setItem("novaHistory", messages.innerHTML);
   localStorage.setItem("novaConversation", JSON.stringify(conversation.slice(-30)));
+  saveCloudConversation();
 }
 
 function loadHistory() {
@@ -376,6 +378,12 @@ settingsNav.addEventListener("click", event => {
   showSettings();
 });
 
+accountNav.addEventListener("click", event => {
+  event.preventDefault();
+  setActive(accountNav);
+  showAccount();
+});
+
 function setActive(element) {
   document.querySelectorAll(".sidebar nav a, .sidebar-bottom a").forEach(link => link.classList.remove("active"));
   element.classList.add("active");
@@ -520,3 +528,144 @@ const savedTheme = localStorage.getItem("novaTheme");
 if (savedTheme === "light") document.body.classList.add("light-mode");
 
 loadHistory();
+
+
+// OPTIONAL FIREBASE ACCOUNT + CLOUD CONVERSATION SYNC
+let novaUser = null;
+let novaAuthReady = false;
+let novaCloudSaveTimer = null;
+
+function showAccount() {
+  const signedIn = Boolean(novaUser);
+  const panel = createPanel("👤 NOVA Account", signedIn ? `
+    <p>Signed in as <strong>${escapeHtml(novaUser.email || "NOVA user")}</strong>.</p>
+    <p class="account-note">Your current conversation can sync to your private NOVA account. Guest chat remains available on this device.</p>
+    <button class="project-action" id="syncNowBtn">☁️ Sync conversation now</button>
+    <button class="project-action" id="signOutBtn">Sign out</button>
+  ` : `
+    <p>Chat with NOVA without an account, or sign in to save your conversation online.</p>
+    <form class="account-form" id="novaAuthForm">
+      <input id="novaEmail" type="email" placeholder="Email address" autocomplete="email" required>
+      <input id="novaPassword" type="password" placeholder="Password (at least 6 characters)" autocomplete="current-password" minlength="6" required>
+      <button type="submit" id="novaLoginBtn">Sign in</button>
+      <button type="button" id="novaRegisterBtn">Create free account</button>
+    </form>
+    <p class="account-note" id="novaAuthMessage">Your chats stay on this device unless you choose to create an account.</p>
+  `);
+
+  if (signedIn) {
+    panel.querySelector("#syncNowBtn").addEventListener("click", async () => {
+      await saveCloudConversation(true);
+    });
+    panel.querySelector("#signOutBtn").addEventListener("click", async () => {
+      try {
+        await firebase.auth().signOut();
+        panel.remove();
+        setActive(chatNav);
+      } catch (error) {
+        alert("Sign out failed. Please try again.");
+      }
+    });
+    return;
+  }
+
+  const form = panel.querySelector("#novaAuthForm");
+  const message = panel.querySelector("#novaAuthMessage");
+  const email = panel.querySelector("#novaEmail");
+  const password = panel.querySelector("#novaPassword");
+
+  async function authenticate(createAccount) {
+    if (!window.firebase || !firebase.auth) {
+      message.textContent = "Account service is not available right now. You can continue as a guest.";
+      return;
+    }
+    message.textContent = createAccount ? "Creating your account..." : "Signing in...";
+    try {
+      if (createAccount) {
+        await firebase.auth().createUserWithEmailAndPassword(email.value.trim(), password.value);
+      } else {
+        await firebase.auth().signInWithEmailAndPassword(email.value.trim(), password.value);
+      }
+      message.textContent = "Success. Your NOVA account is ready.";
+      showAccount();
+    } catch (error) {
+      const messages = {
+        "auth/email-already-in-use": "That email already has an account. Please sign in.",
+        "auth/invalid-email": "Please enter a valid email address.",
+        "auth/weak-password": "Please use a password with at least 6 characters.",
+        "auth/user-not-found": "No account was found for that email. Create an account first.",
+        "auth/wrong-password": "That password is incorrect.",
+        "auth/invalid-credential": "Email or password is incorrect."
+      };
+      message.textContent = messages[error.code] || "We couldn't complete that request. Please try again.";
+    }
+  }
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    authenticate(false);
+  });
+  panel.querySelector("#novaRegisterBtn").addEventListener("click", () => authenticate(true));
+}
+
+async function saveCloudConversation(showFeedback = false) {
+  if (!novaAuthReady || !novaUser || !window.firebase || !firebase.firestore) return;
+  clearTimeout(novaCloudSaveTimer);
+  const save = async () => {
+    try {
+      await firebase.firestore()
+        .collection("users").doc(novaUser.uid)
+        .collection("conversations").doc("current")
+        .set({
+          conversation: conversation.slice(-30),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+      if (showFeedback) alert("Your conversation has been synced to your NOVA account.");
+    } catch (error) {
+      console.error("NOVA cloud save failed:", error);
+      if (showFeedback) alert("Cloud sync is not ready yet. Please check the Firestore security rules in Firebase.");
+    }
+  };
+  if (showFeedback) await save();
+  else novaCloudSaveTimer = setTimeout(save, 1200);
+}
+
+async function loadCloudConversation(user) {
+  try {
+    const snapshot = await firebase.firestore()
+      .collection("users").doc(user.uid)
+      .collection("conversations").doc("current")
+      .get();
+    if (!snapshot.exists) return;
+    const data = snapshot.data() || {};
+    if (Array.isArray(data.conversation) && data.conversation.length) {
+      conversation = data.conversation.slice(-30);
+      messages.innerHTML = "";
+      conversation.forEach(item => {
+        if (item.role === "user") addMessage(item.content, "user-message", false);
+        if (item.role === "assistant") addMessage(item.content, "ai-message", false);
+      });
+      welcome.style.display = "none";
+      saveHistory();
+    }
+  } catch (error) {
+    console.error("NOVA cloud load failed:", error);
+  }
+}
+
+if (window.firebase && window.novaFirebaseConfig) {
+  try {
+    if (!firebase.apps.length) firebase.initializeApp(window.novaFirebaseConfig);
+    firebase.auth().onAuthStateChanged(async user => {
+      novaUser = user || null;
+      novaAuthReady = true;
+      accountNav.textContent = user ? "👤 Account · " + (user.email || "Signed in") : "👤 Account · Guest";
+      if (user) await loadCloudConversation(user);
+    });
+  } catch (error) {
+    console.error("NOVA Firebase setup failed:", error);
+    accountNav.textContent = "👤 Account · Guest";
+  }
+} else {
+  accountNav.textContent = "👤 Account · Guest";
+}
