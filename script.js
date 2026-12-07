@@ -305,12 +305,15 @@ userInput.addEventListener("keydown", event => {
   if (event.key === "Enter") sendMessage();
 });
 
-newChatBtn.addEventListener("click", () => {
+newChatBtn.addEventListener("click", async () => {
   if (conversation.length) {
     const sessions = JSON.parse(localStorage.getItem("novaSessions") || "[]");
-    sessions.unshift({ date: new Date().toLocaleString(), conversation: conversation.slice(-30), html: messages.innerHTML });
+    sessions.unshift({ id: novaConversationId, title: conversation[0]?.content?.slice(0, 48) || "New conversation", date: new Date().toISOString(), conversation: conversation.slice(-30), html: messages.innerHTML });
     localStorage.setItem("novaSessions", JSON.stringify(sessions.slice(0, 20)));
+    await saveCloudConversation(false);
   }
+  novaConversationId = createConversationId();
+  localStorage.setItem("novaConversationId", novaConversationId);
   messages.innerHTML = "";
   conversation = [];
   welcome.style.display = "block";
@@ -442,29 +445,62 @@ function showProjects() {
   });
 }
 
-function showHistory() {
-  const sessions = JSON.parse(localStorage.getItem("novaSessions") || "[]");
-  const content = sessions.length
-    ? sessions.map((s, i) => `
-      <div class="project-card">
-        <strong>Conversation ${i + 1}</strong>
-        <span>${escapeHtml(s.date)}</span>
-        <button class="restore-session" data-index="${i}">Restore</button>
-      </div>`).join("")
-    : "<p>No previous conversations yet.</p>";
-
-  const panel = createPanel("🕘 History", content);
-  panel.querySelectorAll(".restore-session").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const s = sessions[Number(btn.dataset.index)];
-      messages.innerHTML = s.html || "";
-      conversation = s.conversation || [];
+async function showHistory() {
+  const panel = createPanel("🕘 History", "<p>Loading your conversations...</p>");
+  let sessions = [];
+  if (novaUser && novaAuthReady) {
+    try {
+      const snap = await firebase.firestore().collection("users").doc(novaUser.uid)
+        .collection("conversations").orderBy("updatedAt", "desc").get();
+      sessions = snap.docs.map(doc => ({ id: doc.id, ...doc.data(), cloud: true }));
+    } catch (error) {
+      console.error("NOVA history load failed:", error);
+      panel.querySelector(".nova-panel-box").insertAdjacentHTML("beforeend", "<p>Could not load cloud history. Please try again.</p>");
+      return;
+    }
+  } else {
+    sessions = JSON.parse(localStorage.getItem("novaSessions") || "[]");
+  }
+  const list = panel.querySelector(".nova-panel-box");
+  const close = list.querySelector(".panel-close");
+  list.querySelectorAll("p").forEach(p => p.remove());
+  const wrap = document.createElement("div");
+  wrap.id = "novaHistoryList";
+  if (!sessions.length) wrap.innerHTML = "<p>No previous conversations yet.</p>";
+  sessions.forEach((s, i) => {
+    const card = document.createElement("div");
+    card.className = "project-card";
+    const title = s.title || s.conversation?.find(m => m.role === "user")?.content?.slice(0,48) || `Conversation ${i+1}`;
+    card.innerHTML = `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(s.updatedAt?.toDate ? s.updatedAt.toDate().toLocaleString() : (s.date ? new Date(s.date).toLocaleString() : "Saved conversation"))}</span><button class="restore-session">Restore</button><button class="rename-session">Rename</button><button class="delete-session">Delete</button>`;
+    card.querySelector(".restore-session").addEventListener("click", async () => {
+      conversation = Array.isArray(s.conversation) ? s.conversation : [];
+      novaConversationId = s.id || createConversationId();
+      localStorage.setItem("novaConversationId", novaConversationId);
+      messages.innerHTML = "";
+      conversation.forEach(m => addMessage(m.content, m.role === "user" ? "user-message" : "ai-message", false));
       saveHistory();
-      panel.remove();
-      welcome.style.display = "none";
-      setActive(chatNav);
+      panel.remove(); welcome.style.display = conversation.length ? "none" : "block"; setActive(chatNav);
     });
+    card.querySelector(".rename-session").addEventListener("click", async () => {
+      const next = prompt("Enter a new conversation name:", title);
+      if (!next || !next.trim()) return;
+      try {
+        if (novaUser && s.cloud) await firebase.firestore().collection("users").doc(novaUser.uid).collection("conversations").doc(s.id).set({ title: next.trim() }, { merge: true });
+        else { const local = JSON.parse(localStorage.getItem("novaSessions") || "[]"); const item=local.find(x=>x.id===s.id); if(item) item.title=next.trim(); localStorage.setItem("novaSessions",JSON.stringify(local)); }
+        showHistory();
+      } catch(error) { alert("Could not rename this conversation. Please try again."); }
+    });
+    card.querySelector(".delete-session").addEventListener("click", async () => {
+      if (!confirm("Delete this conversation permanently?")) return;
+      try {
+        if (novaUser && s.cloud) await firebase.firestore().collection("users").doc(novaUser.uid).collection("conversations").doc(s.id).delete();
+        else { const local=JSON.parse(localStorage.getItem("novaSessions")||"[]").filter(x=>x.id!==s.id); localStorage.setItem("novaSessions",JSON.stringify(local)); }
+        showHistory();
+      } catch(error) { alert("Could not delete this conversation. Please try again."); }
+    });
+    wrap.appendChild(card);
   });
+  list.insertBefore(wrap, close);
 }
 
 function showSettings() {
@@ -534,6 +570,8 @@ loadHistory();
 let novaUser = null;
 let novaAuthReady = false;
 let novaCloudSaveTimer = null;
+let novaConversationId = localStorage.getItem("novaConversationId") || "current";
+function createConversationId() { return "chat-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8); }
 
 function showAccount() {
   const signedIn = Boolean(novaUser);
@@ -615,9 +653,10 @@ async function saveCloudConversation(showFeedback = false) {
     try {
       await firebase.firestore()
         .collection("users").doc(novaUser.uid)
-        .collection("conversations").doc("current")
+         .collection("conversations").doc(novaConversationId)
         .set({
           conversation: conversation.slice(-30),
+          title: conversation.find(item => item.role === "user")?.content?.slice(0, 48) || "New conversation",
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
       if (showFeedback) alert("Your conversation has been synced to your NOVA account.");
