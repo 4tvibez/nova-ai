@@ -676,3 +676,18 @@ body.mood-annoyed .status-dot {
 .account-form input { width: 100%; padding: 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; background: #080d17; color: #fff; }
 .account-form button { padding: 12px; border: 0; border-radius: 10px; background: #00a9e8; color: #fff; }
 .account-note { color: #9ba5b5; font-size: 13px; line-height: 1.5; margin-top: 10px; }
+
+
+/* NOVA MEMORY */
+.memory-intro { color: #9ba5b5; line-height: 1.55; margin-bottom: 16px; }
+.memory-form { display: grid; gap: 10px; margin: 14px 0 20px; }
+.memory-form textarea { width: 100%; min-height: 85px; resize: vertical; padding: 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; background: #080d17; color: #fff; font: inherit; }
+.memory-form button, .memory-item button, .memory-clear { border: 1px solid rgba(0,183,255,.25); border-radius: 9px; padding: 9px 12px; background: rgba(0,183,255,.1); color: #dff7ff; cursor: pointer; }
+.memory-list { display: grid; gap: 10px; }
+.memory-item { padding: 13px; border-radius: 12px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.08); }
+.memory-item p { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; margin-bottom: 10px; }
+.memory-item small { display: block; color: #8190a5; margin-bottom: 9px; }
+.memory-item-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.memory-empty { color: #8993a5; padding: 14px 0; }
+.memory-mode { color: #8190a5; font-size: 12px; margin: 8px 0 14px; }
+.memory-item button.delete-memory, .memory-clear { border-color: rgba(255,90,90,.25); color: #ffb2b2; background: rgba(255,70,70,.08); }
