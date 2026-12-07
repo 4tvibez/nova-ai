@@ -310,7 +310,15 @@ newChatBtn.addEventListener("click", async () => {
     const sessions = JSON.parse(localStorage.getItem("novaSessions") || "[]");
     sessions.unshift({ id: novaConversationId, title: conversation[0]?.content?.slice(0, 48) || "New conversation", date: new Date().toISOString(), conversation: conversation.slice(-30), html: messages.innerHTML });
     localStorage.setItem("novaSessions", JSON.stringify(sessions.slice(0, 20)));
-    await saveCloudConversation(false);
+    if (novaUser && novaAuthReady && window.firebase && firebase.firestore) {
+      try {
+        await firebase.firestore().collection("users").doc(novaUser.uid).collection("conversations").doc(novaConversationId).set({
+          conversation: conversation.slice(-30),
+          title: conversation.find(item => item.role === "user")?.content?.slice(0, 48) || "New conversation",
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+      } catch (error) { console.error("NOVA conversation archive failed:", error); }
+    }
   }
   novaConversationId = createConversationId();
   localStorage.setItem("novaConversationId", novaConversationId);
@@ -671,11 +679,15 @@ async function saveCloudConversation(showFeedback = false) {
 
 async function loadCloudConversation(user) {
   try {
-    const snapshot = await firebase.firestore()
-      .collection("users").doc(user.uid)
-      .collection("conversations").doc("current")
-      .get();
-    if (!snapshot.exists) return;
+    const ref = firebase.firestore().collection("users").doc(user.uid).collection("conversations");
+    let snapshot = await ref.doc(novaConversationId).get();
+    if (!snapshot.exists) {
+      const latest = await ref.orderBy("updatedAt", "desc").limit(1).get();
+      if (latest.empty) return;
+      snapshot = latest.docs[0];
+      novaConversationId = snapshot.id;
+      localStorage.setItem("novaConversationId", novaConversationId);
+    }
     const data = snapshot.data() || {};
     if (Array.isArray(data.conversation) && data.conversation.length) {
       conversation = data.conversation.slice(-30);
@@ -685,7 +697,8 @@ async function loadCloudConversation(user) {
         if (item.role === "assistant") addMessage(item.content, "ai-message", false);
       });
       welcome.style.display = "none";
-      saveHistory();
+      localStorage.setItem("novaConversation", JSON.stringify(conversation));
+      localStorage.setItem("novaHistory", messages.innerHTML);
     }
   } catch (error) {
     console.error("NOVA cloud load failed:", error);
