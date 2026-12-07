@@ -3,6 +3,7 @@
   if (!nav || !window.firebase || !firebase.firestore) return;
 
   const localKey = "novaSavedMemories";
+  const autoKey = "novaAutomaticMemory";
   let activeUser = null;
   let panel = null;
   let memories = [];
@@ -11,6 +12,10 @@
     return String(value).replace(/[&<>"']/g, ch => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
     }[ch]));
+  }
+
+  function automaticMemoryEnabled() {
+    return localStorage.getItem(autoKey) !== "off";
   }
 
   function localMemories() {
@@ -73,6 +78,8 @@
       if (mode) mode.textContent = activeUser
         ? "Signed in: memories are stored privately in your NOVA account."
         : "Guest mode: memories are stored only on this device.";
+      const toggle = panel.querySelector("#novaAutoMemoryToggle");
+      if (toggle) toggle.checked = automaticMemoryEnabled();
     } catch (error) {
       console.error("NOVA memory load failed:", error);
       if (list) list.innerHTML = '<p class="memory-empty">Could not load memories. Please try again.</p>';
@@ -100,6 +107,18 @@
     await refresh();
   }
 
+  async function saveAutomaticMemory(text) {
+    if (!automaticMemoryEnabled() || typeof text !== "string") return false;
+    const clean = text.trim();
+    if (clean.length < 8 || clean.length > 250) return false;
+    await loadMemories();
+    const normalize = value => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const candidate = normalize(clean);
+    if (memories.some(item => normalize(item.text) === candidate)) return false;
+    await persistMemory(clean, null);
+    return true;
+  }
+
   async function deleteMemory(id) {
     if (activeUser) await memoryCollection().doc(id).delete();
     else {
@@ -115,7 +134,7 @@
       const snapshot = await memoryCollection().get();
       const batch = firebase.firestore().batch();
       snapshot.docs.forEach(doc => batch.delete(doc.ref));
-      await batch.commit();
+      if (!snapshot.empty) await batch.commit();
     } else {
       memories = [];
       saveLocal();
@@ -132,6 +151,10 @@
         <h2>🧠 NOVA Memory</h2>
         <p class="memory-intro">Save useful details you want NOVA to remember, such as your preferences, goals, or ongoing projects. You can edit or delete them whenever you want.</p>
         <p class="memory-mode" id="novaMemoryMode"></p>
+        <label class="setting-row memory-auto-row">
+          <span>✨ Automatic Memory <small>Save useful preferences and goals from your messages. Sensitive details are excluded.</small></span>
+          <input type="checkbox" id="novaAutoMemoryToggle" ${automaticMemoryEnabled() ? "checked" : ""}>
+        </label>
         <form class="memory-form" id="novaMemoryForm">
           <textarea id="novaMemoryInput" maxlength="500" placeholder="Example: I prefer step-by-step instructions." required></textarea>
           <button type="submit">＋ Save memory</button>
@@ -141,6 +164,9 @@
         <button type="button" class="panel-close" id="closeNovaMemory">Close</button>
       </div>`;
     document.querySelector(".chat").appendChild(panel);
+    panel.querySelector("#novaAutoMemoryToggle").addEventListener("change", event => {
+      localStorage.setItem(autoKey, event.target.checked ? "on" : "off");
+    });
     panel.querySelector("#novaMemoryForm").addEventListener("submit", async event => {
       event.preventDefault();
       const input = panel.querySelector("#novaMemoryInput");
@@ -193,6 +219,11 @@
     });
     openPanel();
   });
+
+  window.NovaMemory = {
+    automaticMemoryEnabled,
+    saveAutomaticMemory
+  };
 
   firebase.auth().onAuthStateChanged(user => {
     activeUser = user || null;
