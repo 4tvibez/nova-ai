@@ -59,6 +59,29 @@ function capitalize(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+async function maybeSaveAutomaticMemory(message) {
+  if (!window.NovaMemory || !window.NovaMemory.automaticMemoryEnabled()) return;
+
+  try {
+    const response = await fetch("/api/memory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message })
+    });
+    if (!response.ok) return;
+
+    const data = await response.json();
+    if (!Array.isArray(data.memories)) return;
+
+    for (const item of data.memories) {
+      const saved = await window.NovaMemory.saveAutomaticMemory(item);
+      if (saved) addMessage("🧠 I saved this to Memory: " + item, "ai-message", false);
+    }
+  } catch (error) {
+    console.warn("NOVA automatic memory is unavailable:", error);
+  }
+}
+
 async function getNovaResponse(question) {
   try {
     const response = await fetch("/api/chat", {
@@ -289,6 +312,7 @@ async function sendMessage(customQuestion = null) {
 
   conversation.push({ role: "assistant", content: response });
   saveHistory();
+  maybeSaveAutomaticMemory(question);
   speak(response);
   } finally {
     if (isButtonRequest) {
