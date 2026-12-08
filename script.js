@@ -140,14 +140,21 @@ async function getNovaResponse(question) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message: question, history: localStorage.getItem("novaMemory") === "off" ? [] : conversation.slice(0, -1).slice(-12) })
     });
-    if (!response.ok) throw new Error("Server error");
-    const data = await response.json();
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const reason = data.error || data.message || "The server did not provide an error message.";
+      throw new Error("HTTP " + response.status + ": " + reason);
+    }
+    if (typeof data.reply !== "string" || !data.reply.trim()) {
+      throw new Error("The backend responded, but did not return a valid reply.");
+    }
+
     updateNovaEmotion(data.emotion);
     return data.reply;
   } catch (error) {
-    console.error("NOVA error:", error);
-
-    return "I couldn't connect to my AI backend. Please try again.";
+    console.error("NOVA backend diagnostic:", error);
+    return "NOVA backend error: " + (error.message || "Unknown connection error");
   }
 }
 
