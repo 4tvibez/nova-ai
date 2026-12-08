@@ -1,5 +1,3 @@
-const OpenAI = require("openai");
-
 let emotion = {
   mood: "calm",
   happiness: 60,
@@ -112,6 +110,8 @@ So yes… I’m his creation, and I’m proud to say it. 😎⚡`,
       return res.status(500).json({ error: "GROQ_API_KEY is not configured in Vercel." });
     }
 
+    const openAIModule = await import("openai");
+    const OpenAI = openAIModule.default;
     const client = new OpenAI({
       apiKey: process.env.GROQ_API_KEY,
       baseURL: "https://api.groq.com/openai/v1"
