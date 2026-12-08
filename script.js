@@ -31,6 +31,57 @@ let voiceEnabled = localStorage.getItem("novaVoice") !== "off";
 let conversation = safeJSON("novaConversation", []);
 let savedProjects = safeJSON("novaProjects", []);
 
+const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+const MAX_DOCUMENT_CHARS = 25000;
+
+function loadDocumentLibrary(src, globalName) {
+  if (window[globalName]) return Promise.resolve(window[globalName]);
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-nova-library="' + globalName + '"]');
+    if (existing) {
+      existing.addEventListener("load", () => resolve(window[globalName]), { once: true });
+      existing.addEventListener("error", () => reject(new Error("Could not load document reader.")), { once: true });
+      return;
+    }
+    const tag = document.createElement("script");
+    tag.src = src; tag.async = true; tag.dataset.novaLibrary = globalName;
+    tag.onload = () => window[globalName] ? resolve(window[globalName]) : reject(new Error("Document reader did not initialize."));
+    tag.onerror = () => reject(new Error("Could not load document reader. Check your internet connection and try again."));
+    document.head.appendChild(tag);
+  });
+}
+
+async function extractDocumentText(file) {
+  if (!file) return "";
+  if (file.size > MAX_DOCUMENT_BYTES) throw new Error("That file is larger than 5 MB. Please choose a smaller document.");
+  const name = file.name.toLowerCase();
+  let text = "";
+  if (name.endsWith(".pdf")) {
+    const pdfjs = await loadDocumentLibrary("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", "pdfjsLib");
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const pages = [];
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      pages.push(content.items.map(item => item.str).join(" "));
+      if (pages.join("\n").length >= MAX_DOCUMENT_CHARS) break;
+    }
+    text = pages.join("\n");
+  } else if (name.endsWith(".docx")) {
+    const mammoth = await loadDocumentLibrary("https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js", "mammoth");
+    const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+    text = result.value || "";
+  } else if (/\.(txt|md|csv|json|html|css|js|log)$/i.test(name) || file.type.startsWith("text/")) {
+    text = await file.text();
+  } else {
+    throw new Error("This file type is not supported yet. Upload PDF, DOCX, TXT, MD, CSV, JSON, HTML, CSS, JS, or LOG.");
+  }
+  text = text.replace(/\u0000/g, "").trim();
+  if (!text) throw new Error("I couldn't find readable text. The document may be scanned or image-only.");
+  return text.slice(0, MAX_DOCUMENT_CHARS);
+}
+
 function addMessage(text, type, persist = true) {
   const message = document.createElement("div");
   message.className = `message ${type}`;
@@ -278,25 +329,34 @@ async function sendMessage(customQuestion = null) {
   closePanels(false);
 
   let finalQuestion = question;
-  if (selectedFile) finalQuestion += `\n\nAttached file: ${selectedFile.name}`;
-
-  addMessage(question, "user-message");
-  conversation.push({ role: "user", content: question });
-
-  if (selectedFile) {
-    addMessage(`📎 ${selectedFile.name}`, "user-message");
-    selectedFile = null;
-    fileInput.value = "";
-  }
-
+  const fileToRead = selectedFile;
   userInput.value = "";
 
   const thinking = document.createElement("div");
   thinking.className = "message ai-message";
-  thinking.textContent = "NOVA is thinking...";
+  thinking.textContent = fileToRead ? "NOVA is reading your document..." : "NOVA is thinking...";
   thinking.id = "thinking";
   messages.appendChild(thinking);
 
+  try {
+    if (fileToRead) {
+      const documentText = await extractDocumentText(fileToRead);
+      finalQuestion += "\n\nThe user attached a document named \"" + fileToRead.name +
+        "\". Use the extracted text as source material to answer the user's request.\n\n" +
+        "--- DOCUMENT CONTENT START ---\n" + documentText + "\n--- DOCUMENT CONTENT END ---";
+      addMessage("📎 " + fileToRead.name + " — attached and read", "user-message");
+    }
+  } catch (fileError) {
+    thinking.remove();
+    addMessage(fileError.message || "I couldn't read that document.", "ai-message");
+    return;
+  } finally {
+    if (fileToRead) { selectedFile = null; fileInput.value = ""; }
+  }
+
+  addMessage(question, "user-message");
+  conversation.push({ role: "user", content: question });
+  thinking.textContent = "NOVA is thinking...";
   const response = await getNovaResponse(finalQuestion);
   thinking.remove();
 
