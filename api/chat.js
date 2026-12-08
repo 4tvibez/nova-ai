@@ -108,14 +108,14 @@ So yes… I’m his creation, and I’m proud to say it. 😎⚡`,
       });
     }
 
+    if (!process.env.GROQ_API_KEY) {
+      return res.status(500).json({ error: "GROQ_API_KEY is not configured in Vercel." });
+    }
+
     const client = new OpenAI({
       apiKey: process.env.GROQ_API_KEY,
       baseURL: "https://api.groq.com/openai/v1"
     });
-
-    if (!process.env.GROQ_API_KEY) {
-      return res.status(500).json({ error: "GROQ_API_KEY is not configured in Vercel." });
-    }
 
     const systemPrompt = `
 You are NOVA, a futuristic AI assistant with a simulated emotional personality.
@@ -199,9 +199,15 @@ Instead provide a complete runnable project with:
     return res.json({ reply, emotion });
   } catch (error) {
     console.error("NOVA error:", error);
+    const safeMessage = typeof error?.message === "string"
+      ? error.message.slice(0, 500)
+      : "Unknown provider error";
+
     return res.status(500).json({
-      error: "NOVA could not get an AI response.",
-      details: process.env.NODE_ENV === "development" ? error.message : undefined
+      error: `NOVA provider error: ${safeMessage}`,
+      providerStatus: Number.isInteger(error?.status) ? error.status : undefined,
+      providerCode: typeof error?.code === "string" ? error.code : undefined,
+      providerType: typeof error?.type === "string" ? error.type : undefined
     });
   }
 };
