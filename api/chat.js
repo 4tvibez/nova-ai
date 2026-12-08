@@ -74,12 +74,16 @@ module.exports = async (req, res) => {
   const { message, history = [], imageData } = req.body || {};
   if (!message) return res.status(400).json({ error: "Message is required" });
 
-  let imageMime = null;
   if (imageData !== undefined) {
-    const match = typeof imageData === "string" && imageData.match(/^data:(image\\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/);
-    if (!match) return res.status(400).json({ error: "Only JPG and PNG images are supported." });
+    if (typeof imageData !== "string") return res.status(400).json({ error: "Only JPG and PNG images are supported." });
+    const separator = ";base64,";
+    const separatorIndex = imageData.indexOf(separator);
+    const mimePrefix = separatorIndex > 0 ? imageData.slice(0, separatorIndex) : "";
+    const encodedImage = separatorIndex > 0 ? imageData.slice(separatorIndex + separator.length) : "";
+    if (!["data:image/jpeg", "data:image/png"].includes(mimePrefix) || !/^[A-Za-z0-9+/=]+$/.test(encodedImage)) {
+      return res.status(400).json({ error: "Only JPG and PNG images are supported." });
+    }
     if (imageData.length > 4 * 1024 * 1024) return res.status(413).json({ error: "That image is too large. Please choose a smaller image." });
-    imageMime = match[1];
   }
 
   try {
