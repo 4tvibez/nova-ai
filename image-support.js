@@ -11,7 +11,7 @@
   function isImageFile(file) {
     const name = (file?.name || "").toLowerCase();
     return ["image/jpeg", "image/png"].includes(file?.type) ||
-      /\\.(jpg|jpeg|png)$/.test(name);
+      name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png");
   }
 
   function readAsDataUrl(blob) {
