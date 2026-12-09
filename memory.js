@@ -6,7 +6,8 @@
   const autoKey = "novaAutomaticMemory";
   let activeUser = null;
   let panel = null;
-  let memories = [];\n  let resolveAuthReady;\n  let authResolved = false;\n  const authReady = new Promise(resolve => { resolveAuthReady = resolve; });
+  let memories = [];
+  let resolveAuthReady;\n  let authResolved = false;\n  const authReady = new Promise(resolve => { resolveAuthReady = resolve; });
 
   function escapeText(value) {
     return String(value).replace(/[&<>"']/g, ch => ({
