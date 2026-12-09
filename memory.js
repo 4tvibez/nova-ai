@@ -8,7 +8,8 @@
   let panel = null;
   let memories = [];
   let resolveAuthReady;
-  let authResolved = false;\n  const authReady = new Promise(resolve => { resolveAuthReady = resolve; });
+  let authResolved = false;
+  const authReady = new Promise(resolve => { resolveAuthReady = resolve; });
 
   function escapeText(value) {
     return String(value).replace(/[&<>"']/g, ch => ({
