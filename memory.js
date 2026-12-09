@@ -1,12 +1,12 @@
 (function () {
   const nav = document.getElementById("memoryNav");
-  if (!nav || !window.firebase || !firebase.firestore) return;
+  if (!nav) return;
 
   const localKey = "novaSavedMemories";
   const autoKey = "novaAutomaticMemory";
   let activeUser = null;
   let panel = null;
-  let memories = [];
+  let memories = [];\n  let resolveAuthReady;\n  let authResolved = false;\n  const authReady = new Promise(resolve => { resolveAuthReady = resolve; });
 
   function escapeText(value) {
     return String(value).replace(/[&<>"']/g, ch => ({
@@ -36,12 +36,18 @@
   }
 
   async function loadMemories() {
-    if (!activeUser) {
+    if (window.firebase && firebase.auth && !authResolved) await authReady;
+    if (!activeUser || !window.firebase || !firebase.firestore) {
       memories = localMemories();
       return;
     }
-    const snapshot = await memoryCollection().orderBy("updatedAt", "desc").get();
-    memories = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    try {
+      const snapshot = await memoryCollection().orderBy("updatedAt", "desc").get();
+      memories = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    } catch (error) {
+      console.warn("NOVA cloud memories unavailable; using this device's memories:", error);
+      memories = localMemories();
+    }
   }
 
   function renderList() {
@@ -220,13 +226,30 @@
     openPanel();
   });
 
+  async function getForPrompt() {
+    if (!automaticMemoryEnabled()) return [];
+    await loadMemories();
+    return memories
+      .filter(item => typeof item.text === "string" && item.text.trim())
+      .slice(0, 20)
+      .map(item => item.text.trim().slice(0, 250));
+  }
+
   window.NovaMemory = {
     automaticMemoryEnabled,
-    saveAutomaticMemory
+    saveAutomaticMemory,
+    getForPrompt
   };
 
-  firebase.auth().onAuthStateChanged(user => {
-    activeUser = user || null;
-    if (panel) refresh();
-  });
+  if (window.firebase && firebase.auth) {
+    firebase.auth().onAuthStateChanged(user => {
+      activeUser = user || null;
+      authResolved = true;
+      resolveAuthReady();
+      if (panel) refresh();
+    });
+  } else {
+    authResolved = true;
+    resolveAuthReady();
+  }
 })();
