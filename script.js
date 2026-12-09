@@ -135,10 +135,20 @@ async function maybeSaveAutomaticMemory(message) {
 
 async function getNovaResponse(question) {
   try {
+    let savedMemories = [];
+    if (window.NovaMemory && typeof window.NovaMemory.getForPrompt === "function") {
+      try { savedMemories = await window.NovaMemory.getForPrompt(); }
+      catch (memoryError) { console.warn("NOVA saved memories could not be loaded:", memoryError); }
+    }
+
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: question, history: localStorage.getItem("novaMemory") === "off" ? [] : conversation.slice(0, -1).slice(-12) })
+      body: JSON.stringify({
+        message: question,
+        history: localStorage.getItem("novaMemory") === "off" ? [] : conversation.slice(0, -1).slice(-12),
+        memories: savedMemories
+      })
     });
 
     const data = await response.json().catch(() => ({}));
