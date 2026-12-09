@@ -227,7 +227,6 @@
   });
 
   async function getForPrompt() {
-    if (!automaticMemoryEnabled()) return [];
     await loadMemories();
     return memories
       .filter(item => typeof item.text === "string" && item.text.trim())
