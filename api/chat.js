@@ -110,12 +110,12 @@ So yes… I’m his creation, and I’m proud to say it. 😎⚡`,
       return res.status(500).json({ error: "GROQ_API_KEY is not configured in Vercel." });
     }
 
-    const openAIModule = await import("openai");
-    const OpenAI = openAIModule.default;
-    const client = new OpenAI({
-      apiKey: process.env.GROQ_API_KEY,
-      baseURL: "https://api.groq.com/openai/v1"
-    });
+    // Use Node's built-in fetch instead of loading the OpenAI SDK.
+    // Groq exposes an OpenAI-compatible chat completions endpoint.
+    const groqHeaders = {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${process.env.GROQ_API_KEY}`
+    };
 
     const systemPrompt = `
 You are NOVA, a futuristic AI assistant with a simulated emotional personality.
@@ -189,12 +189,26 @@ Instead provide a complete runnable project with:
       }
     ];
 
-    const completion = await client.chat.completions.create({
-      model: imageData ? "qwen/qwen3.8-27b" : "openai/gpt-oss-20b",
-      messages: chatMessages
+    const providerResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: groqHeaders,
+      body: JSON.stringify({
+        model: imageData ? "qwen/qwen3.8-27b" : "openai/gpt-oss-20b",
+        messages: chatMessages
+      })
     });
 
-    const reply = completion.choices?.[0]?.message?.content || "I couldn't generate a response.";
+    const providerData = await providerResponse.json().catch(() => ({}));
+    if (!providerResponse.ok) {
+      const providerError = providerData?.error || {};
+      const error = new Error(providerError.message || `Groq request failed with HTTP ${providerResponse.status}`);
+      error.status = providerResponse.status;
+      error.code = typeof providerError.code === "string" ? providerError.code : undefined;
+      error.type = typeof providerError.type === "string" ? providerError.type : undefined;
+      throw error;
+    }
+
+    const reply = providerData.choices?.[0]?.message?.content || "I couldn't generate a response.";
     coolDown();
     return res.json({ reply, emotion });
   } catch (error) {
