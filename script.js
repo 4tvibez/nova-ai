@@ -79,8 +79,24 @@ async function getNovaResponse(question) {
 function speak(text) {
   if (!voiceEnabled || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
-  const speech = new SpeechSynthesisUtterance(text);
-  speech.rate = 1;
+
+  // "Yaw" is a Ghanaian name. "Yao" nudges many English TTS voices
+  // toward the intended "yow" sound while the on-screen brand stays YAW GPT.
+  const spokenText = text.replace(/\\bYAW\\s+GPT\\b/gi, "Yao G P T");
+  const speech = new SpeechSynthesisUtterance(spokenText);
+  const voices = window.speechSynthesis.getVoices();
+  const voice = voices.find(item => /^en-GH$/i.test(item.lang))
+    || voices.find(item => /^en-GB/i.test(item.lang))
+    || voices.find(item => /^en-US/i.test(item.lang));
+
+  if (voice) {
+    speech.voice = voice;
+    speech.lang = voice.lang;
+  } else {
+    speech.lang = "en-GB";
+  }
+
+  speech.rate = 0.94;
   speech.pitch = 1;
   speech.volume = 1;
   window.speechSynthesis.speak(speech);
