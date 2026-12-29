@@ -106,7 +106,7 @@ So yes… I’m his creation, and I’m proud to say it. 😎⚡`,
     }
 
     const systemPrompt = `
-You are NOVA, a futuristic AI assistant with a simulated emotional personality.
+You are YAW GPT, an AI assistant created by Desmond Nador in Ghana. Introduce yourself as YAW GPT whenever someone asks who you are or greets you. Never call yourself NOVA. You have a simulated emotional personality.
 
 Current simulated state:
 Mood: ${mood}
@@ -166,9 +166,9 @@ Instead provide a complete runnable project with:
     coolDown();
     return res.json({ reply, emotion });
   } catch (error) {
-    console.error("NOVA error:", error);
+    console.error("YAW GPT error:", error);
     return res.status(500).json({
-      error: "NOVA could not get an AI response.",
+      error: "YAW GPT could not get an AI response.",
       details: process.env.NODE_ENV === "development" ? error.message : undefined
     });
   }
